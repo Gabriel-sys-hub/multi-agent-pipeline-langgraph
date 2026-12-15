@@ -1,14 +1,16 @@
-# Pipeline Multi-Agente com LangGraph + Browser Agent
+# Pipeline multi-agente com LangGraph
 
-Eu montei esse projeto para estudar, na prática, como vários agentes de IA
-trabalham juntos num fluxo só — em vez de um prompt gigante tentando fazer
-tudo. Você passa um tema, e o pipeline pesquisa na web, analisa as fontes,
-escreve um relatório em Markdown e ainda passa por um revisor que pode
-mandar o texto de volta para correção.
+Esse projeto nasceu de uma dúvida simples: em vez de jogar tudo num prompt
+gigante e torcer, o que acontece se eu dividir o trabalho entre agentes
+menores, cada um com uma função só? Foi o que eu fiz aqui. Você passa um
+tema, e o pipeline pesquisa na web, lê as fontes, escreve um relatório em
+Markdown e ainda passa o texto por um revisor, que pode mandar de volta
+para correção.
 
-A orquestração é feita com [LangGraph](https://langchain-ai.github.io/langgraph/),
-e um dos agentes é um **browser agent**: ele navega na web de verdade,
-busca as páginas e extrai o texto que os outros agentes vão usar.
+Quem organiza essa conversa toda é o
+[LangGraph](https://langchain-ai.github.io/langgraph/). Um dos agentes é um
+browser agent, ou seja, ele navega na web de verdade: busca as páginas,
+abre cada uma e extrai o texto que os outros agentes vão usar.
 
 ## Como funciona
 
@@ -23,48 +25,52 @@ flowchart LR
     reviewer -->|revisar| writer
 ```
 
-Cada agente é um **nó** do grafo. Eles não se chamam diretamente: todos leem
-e escrevem num **estado compartilhado** (`state.py`). Um nó recebe o estado,
-faz o trabalho dele e devolve só os campos que mudou; o LangGraph mescla
-essa atualização e passa o estado adiante.
+Cada agente é um nó do grafo. Eles não se chamam diretamente: todos leem e
+escrevem num estado compartilhado, que fica no `state.py`. Um nó recebe o
+estado, faz a parte dele e devolve só os campos que mudou. O LangGraph
+mescla essa atualização e passa o estado adiante.
 
-| Agente | O que faz | Usa LLM? |
+| Agente | O que ele faz | Usa LLM? |
 | --- | --- | --- |
-| **Planejador** | Quebra o tema em 3 subperguntas objetivas | Sim |
-| **Pesquisador** (browser agent) | Busca cada subpergunta na web, abre as páginas e extrai o texto das fontes | Não — ele navega |
-| **Analista** | Sintetiza as fontes respondendo às subperguntas, citando `[1]`, `[2]`... e sinalizando divergências | Sim |
-| **Redator** | Transforma a análise num relatório em Markdown, com fontes e URLs | Sim |
-| **Revisor** | Julga o relatório: responde `APROVADO` ou `REVISAR` dizendo o que falta | Sim |
+| Planejador | Quebra o tema em 3 subperguntas objetivas | Sim |
+| Pesquisador (browser agent) | Busca cada subpergunta na web, abre as páginas e extrai o texto das fontes | Não, ele navega |
+| Analista | Sintetiza as fontes respondendo às subperguntas, citando `[1]`, `[2]`... e apontando onde as fontes divergem | Sim |
+| Redator | Transforma a análise num relatório em Markdown, com as fontes e as URLs no final | Sim |
+| Revisor | Lê o relatório e responde `APROVADO` ou `REVISAR`, dizendo o que falta | Sim |
 
-O ponto mais interessante é a **aresta condicional** depois do revisor
-(`route_after_review`, em `graph.py`): uma função olha o estado e decide o
-próximo nó. Se o revisor pediu revisão, o fluxo volta para o redator — que
-recebe o parecer e o texto anterior para corrigir. Um teto de revisões
-(`MAX_REVISIONS`, padrão 2) garante que o loop sempre termina.
+A parte que eu acho mais legal é o que acontece depois do revisor. No
+`graph.py` tem uma função chamada `route_after_review`: ela olha o estado
+e decide para onde o fluxo vai. Se o revisor pediu revisão, o texto volta
+para o redator, que recebe o parecer junto com a versão anterior e corrige.
+Para isso não virar um loop infinito, existe um teto de revisões
+(`MAX_REVISIONS`, padrão 2). Sem esse desvio, o projeto seria só uma fila
+de chamadas; com ele, o pipeline consegue se corrigir sozinho.
 
 ## O browser agent
 
-Ele tem dois modos, com o mesmo contrato (`search(query) -> list[Source]`):
+Ele funciona em dois modos, e os dois seguem o mesmo contrato:
+`search(query) -> list[Source]`.
 
-- **`light`** (padrão): busca no DuckDuckGo com `requests` e extrai o texto
-  das páginas com BeautifulSoup. Leve, não baixa navegador nenhum. O limite
-  é não executar JavaScript — site que monta o conteúdo no cliente pode
-  voltar vazio, e aí eu uso o snippet da busca.
-- **`playwright`**: abre um Chromium de verdade (headless), espera a página
-  renderizar e extrai o texto. Mais fiel, em troca de instalar o Playwright
-  e o navegador.
+- **`light`** (o padrão): busca no DuckDuckGo com `requests` e extrai o
+  texto das páginas com BeautifulSoup. É leve e não baixa navegador
+  nenhum. O limite dele é não executar JavaScript, então site que monta o
+  conteúdo no cliente pode voltar vazio. Nesse caso, eu uso o snippet que
+  veio na busca mesmo.
+- **`playwright`**: abre um Chromium de verdade, em modo headless, espera
+  a página renderizar e extrai o texto. É mais fiel, mas exige instalar o
+  Playwright e o navegador.
 
-Se uma busca falhar (rede, bloqueio, timeout), o pesquisador registra a
-falha e o pipeline segue com as fontes que conseguiu — um agente fora do ar
-não derruba o fluxo inteiro.
+Se uma busca falhar no meio do caminho (rede, bloqueio, timeout), o
+pesquisador registra a falha e o pipeline segue com as fontes que
+conseguiu pegar. Um agente fora do ar não derruba o fluxo inteiro.
 
 ## Como rodar
 
-Pré-requisitos: Python 3.11+ e, para o modo padrão, o
-[Ollama](https://ollama.com) rodando localmente com o modelo baixado
-(`ollama pull llama3.1`). Sem chave paga nenhuma.
+Você vai precisar de Python 3.11+ e, no modo padrão, do
+[Ollama](https://ollama.com) rodando na sua máquina com o modelo baixado
+(`ollama pull llama3.1`). Não precisa de chave paga nenhuma.
 
-No Windows (PowerShell):
+No Windows, pelo PowerShell:
 
 ```powershell
 git clone https://github.com/Gabriel-sys-hub/multi-agent-pipeline-langgraph.git
@@ -76,8 +82,8 @@ $env:PYTHONPATH = "src"
 python -m multi_agent_pipeline "como funciona RAG com pgvector"
 ```
 
-O relatório sai em `relatorio.md`, e o terminal mostra a trilha de cada
-agente. Uma saída de exemplo está em
+O relatório sai em `relatorio.md`, e o terminal vai mostrando o que cada
+agente fez. Se quiser ver uma saída antes de rodar, deixei um exemplo em
 [`examples/exemplo-execucao.md`](examples/exemplo-execucao.md).
 
 Outras formas de rodar:
@@ -94,17 +100,17 @@ python -m multi_agent_pipeline "tema qualquer" --browser playwright
 
 ## Configuração
 
-Tudo por variável de ambiente — copie `.env.example` para `.env` e ajuste.
-Os padrões já funcionam com o Ollama local:
+Tudo por variável de ambiente. É só copiar o `.env.example` para `.env` e
+ajustar o que quiser; os padrões já funcionam com o Ollama local.
 
 | Variável | Padrão | Para quê |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `openai` ou `mock` |
-| `OLLAMA_MODEL` | `llama3.1` | modelo local |
-| `OPENAI_MODEL` | `gpt-4o-mini` | só se usar `openai` (a chave vai em `OPENAI_API_KEY`, no ambiente) |
+| `OLLAMA_MODEL` | `llama3.1` | Modelo local |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Só se usar `openai` (a chave vai em `OPENAI_API_KEY`, no ambiente) |
 | `BROWSER_MODE` | `light` | `light` ou `playwright` |
-| `MAX_SOURCES` | `5` | fontes por subpergunta |
-| `MAX_REVISIONS` | `2` | teto do loop revisor → redator |
+| `MAX_SOURCES` | `5` | Fontes por subpergunta |
+| `MAX_REVISIONS` | `2` | Teto do loop revisor → redator |
 
 ## Estrutura
 
@@ -113,12 +119,12 @@ src/multi_agent_pipeline/
 ├── state.py          # o estado compartilhado entre os agentes
 ├── agents.py         # planejador, pesquisador, analista, redator, revisor
 ├── browser_agent.py  # o agente que navega (light e playwright)
-├── graph.py          # nós, arestas e a aresta condicional do revisor
+├── graph.py          # nós, arestas e o desvio depois do revisor
 ├── llm.py            # Ollama / OpenAI / mock
 ├── config.py         # configuração via .env
 └── cli.py            # linha de comando
 tests/                # testes do grafo com LLM e browser falsos
-examples/             # saída de uma execução real
+examples/             # saída de uma execução
 ```
 
 ## Testes
@@ -128,22 +134,23 @@ pip install pytest
 python -m pytest
 ```
 
-Os testes rodam o grafo inteiro com um LLM falso e um browser falso — sem
-rede e sem modelo — cobrindo o caminho aprovado de primeira, o loop de
-revisão e o teto de revisões.
+Os testes rodam o grafo inteiro com um LLM falso e um browser falso, sem
+rede e sem modelo. Eles cobrem o caminho em que o revisor aprova de
+primeira, o loop de revisão e o teto que encerra esse loop.
 
 ## Limitações que eu já conheço
 
-- O modo `light` não executa JavaScript; para sites pesados, o modo
+- O modo `light` não executa JavaScript. Para site pesado, o modo
   `playwright` resolve, mas é mais lento.
-- A qualidade do relatório depende do modelo local: o `llama3.1` dá conta
+- A qualidade do relatório depende do modelo local. O `llama3.1` dá conta
   do fluxo, mas um modelo maior escreve e revisa melhor.
-- A busca usa o HTML do DuckDuckGo, que pode mudar ou bloquear robôs; o
-  pipeline degrada com elegância (segue com menos fontes), mas não faz
-  milagre sem fonte nenhuma.
-- É um projeto de estudo: sem filas, sem persistência do estado entre
-  execuções e sem interface — o foco é o desenho multi-agente.
+- A busca usa o HTML do DuckDuckGo, que pode mudar ou bloquear robô. O
+  pipeline segue com menos fontes quando isso acontece, mas sem fonte
+  nenhuma ele não faz milagre.
+- É um projeto de estudo: não tem fila, não guarda o estado entre uma
+  execução e outra e não tem interface. O foco aqui é o desenho
+  multi-agente mesmo.
 
 ## Licença
 
-MIT — veja [LICENSE](LICENSE).
+MIT, veja o arquivo [LICENSE](LICENSE).
