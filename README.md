@@ -77,10 +77,14 @@ git clone https://github.com/Gabriel-sys-hub/multi-agent-pipeline-langgraph.git
 cd multi-agent-pipeline-langgraph
 python -m venv .venv
 .venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-$env:PYTHONPATH = "src"
+pip install -e ".[dev]"
 python -m multi_agent_pipeline "como funciona RAG com pgvector"
 ```
+
+O modo recomendado instala o projeto em edição e já inclui o `pytest`
+declarado no extra `dev` do `pyproject.toml`. Como alternativa, você pode
+usar `pip install -r requirements.txt`, mas esse arquivo não instala os
+extras opcionais.
 
 O relatório sai em `relatorio.md`, e o terminal vai mostrando o que cada
 agente fez. Se quiser ver uma saída antes de rodar, deixei um exemplo em
@@ -93,9 +97,14 @@ Outras formas de rodar:
 python -m multi_agent_pipeline "tema qualquer" --provider mock
 
 # Com o browser agent de verdade (Chromium via Playwright)
-pip install playwright
+pip install -e ".[playwright]"
 playwright install chromium
 python -m multi_agent_pipeline "tema qualquer" --browser playwright
+
+# Com OpenAI
+pip install -e ".[openai]"
+$env:OPENAI_API_KEY = "sua-chave"
+python -m multi_agent_pipeline "tema qualquer" --provider openai
 ```
 
 ## Configuração
@@ -107,6 +116,7 @@ ajustar o que quiser; os padrões já funcionam com o Ollama local.
 | --- | --- | --- |
 | `LLM_PROVIDER` | `ollama` | `ollama`, `openai` ou `mock` |
 | `OLLAMA_MODEL` | `llama3.1` | Modelo local |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | URL da API local do Ollama |
 | `OPENAI_MODEL` | `gpt-4o-mini` | Só se usar `openai` (a chave vai em `OPENAI_API_KEY`, no ambiente) |
 | `BROWSER_MODE` | `light` | `light` ou `playwright` |
 | `MAX_SOURCES` | `5` | Fontes por subpergunta |
@@ -130,7 +140,7 @@ examples/             # saída de uma execução
 ## Testes
 
 ```powershell
-pip install pytest
+pip install -e ".[dev]"
 python -m pytest
 ```
 
