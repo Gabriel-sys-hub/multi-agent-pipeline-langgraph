@@ -1,0 +1,9 @@
+langgraph>=0.2
+langchain-core>=0.3
+langchain-ollama>=0.2
+requests>=2.32
+beautifulsoup4>=4.12
+python-dotenv>=1.0
+# Opcionais:
+# langchain-openai>=0.2   # se for usar LLM_PROVIDER=openai
+# playwright>=1.45        # se for usar BROWSER_MODE=playwright
